@@ -1,0 +1,15 @@
+# Environment
+.env
+venv/
+__pycache__/
+
+# Uploads (temp files)
+app/uploads/*
+!app/uploads/.gitkeep
+
+# IDE
+.vscode/
+.idea/
+
+# OS
+.DS_Store
