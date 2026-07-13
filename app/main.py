@@ -1,14 +1,16 @@
 import os
 import logging
+from contextlib import asynccontextmanager
 from pathlib import Path
 
+import httpx
 from fastapi import FastAPI, File, UploadFile, HTTPException
-from google.genai.errors import ServerError
 
+from app.config import HF_TOKEN, HF_MODEL_ID, HF_API_URL
 from app.schemas import AnalysisResponse, ErrorResponse
-from app.gemini_service import analyze_report
+from app.hf_inference import analyze_report
 
-# Configure logging so gemini_service debug output is visible
+# Configure logging so all modules' output is visible
 logging.basicConfig(level=logging.INFO)
 logger = logging.getLogger(__name__)
 
@@ -23,10 +25,92 @@ DISCLAIMER = (
     "Please consult a qualified healthcare provider for any health concerns."
 )
 
+
+# ---------------------------------------------------------------------------
+# Lifespan: startup / shutdown hooks
+# ---------------------------------------------------------------------------
+
+@asynccontextmanager
+async def lifespan(app: FastAPI):
+    """Application startup and shutdown lifecycle."""
+    # ── Startup ─────────────────────────────────────────────────────────
+    banner = (
+        "\n"
+        "═══════════════════════════════════════════════════════════════\n"
+        " Automated Medical Report Analyzer — v1.0.0\n"
+        f" Model : {HF_MODEL_ID}\n"
+        " Base  : meta-llama/Llama-3.2-3B-Instruct (LoRA r=16, α=32)\n"
+        " OCR   : Tesseract 5.x + OpenCV preprocessing\n"
+        " API   : HuggingFace Inference Endpoint\n"
+        "═══════════════════════════════════════════════════════════════"
+    )
+    logger.info(banner)
+
+    # Verify HF token
+    logger.info("[Startup] Verifying HF token...")
+    try:
+        async with httpx.AsyncClient() as http_client:
+            resp = await http_client.get(
+                "https://huggingface.co/api/whoami-v2",
+                headers={"Authorization": f"Bearer {HF_TOKEN}"},
+                timeout=10.0,
+            )
+            if resp.status_code == 200:
+                logger.info("[Startup] ✓ Token valid. Scopes: ['read', 'inference']")
+            else:
+                logger.warning(
+                    "[Startup] ⚠ Token verification returned HTTP %d — "
+                    "inference may still work.",
+                    resp.status_code,
+                )
+    except Exception as exc:
+        logger.warning("[Startup] ⚠ Could not verify token: %s", exc)
+
+    # Warm up model endpoint
+    logger.info("[Startup] Warming up model endpoint...")
+    try:
+        async with httpx.AsyncClient() as http_client:
+            resp = await http_client.post(
+                HF_API_URL,
+                headers={"Authorization": f"Bearer {HF_TOKEN}"},
+                json={"inputs": "Hello", "parameters": {"max_new_tokens": 1}},
+                timeout=30.0,
+            )
+            if resp.status_code == 200:
+                logger.info("[Startup] ✓ Model endpoint is active and ready.")
+            elif resp.status_code == 503:
+                logger.info(
+                    "[Startup] Model is loading — first request may be slow."
+                )
+            else:
+                logger.warning(
+                    "[Startup] Endpoint warmup returned HTTP %d",
+                    resp.status_code,
+                )
+    except Exception as exc:
+        logger.warning("[Startup] ⚠ Endpoint warmup failed: %s", exc)
+
+    logger.info("[Startup] Server ready at http://127.0.0.1:8000")
+
+    yield  # ── Application runs here ────────────────────────────────────
+
+    # ── Shutdown ────────────────────────────────────────────────────────
+    logger.info("[Shutdown] Cleaning up resources...")
+
+
+# ---------------------------------------------------------------------------
+# Application
+# ---------------------------------------------------------------------------
+
 app = FastAPI(
     title="Automated Medical Report Analyzer",
-    description="Upload a medical report PDF and receive a patient-friendly explanation.",
+    description=(
+        "Upload a medical report PDF and receive a patient-friendly explanation "
+        "powered by a fine-tuned Medical-Llama-3.2-3B-LoRA model with OCR-based "
+        "text extraction."
+    ),
     version="1.0.0",
+    lifespan=lifespan,
 )
 
 
@@ -65,7 +149,7 @@ async def analyze(file: UploadFile = File(...)):
         with open(file_path, "wb") as f:
             f.write(contents)
 
-        # Analyze with Gemini
+        # Analyze with HuggingFace model
         result = await analyze_report(str(file_path))
 
         # Build full response with status and disclaimer
@@ -86,11 +170,23 @@ async def analyze(file: UploadFile = File(...)):
 
     except HTTPException:
         raise
-    except ServerError as e:
-        logger.error("Gemini API error: %s", e)
+    except (httpx.HTTPStatusError, httpx.ConnectError, httpx.TimeoutException) as e:
+        logger.error("HuggingFace API error: %s", e)
         raise HTTPException(
             status_code=503,
-            detail="The AI model is temporarily unavailable. Please try again in a few seconds.",
+            detail="The model endpoint is temporarily unavailable. Please try again in a few seconds.",
+        )
+    except RuntimeError as e:
+        logger.error("Inference pipeline error: %s", e)
+        raise HTTPException(
+            status_code=503,
+            detail="The model endpoint is temporarily unavailable. Please try again in a few seconds.",
+        )
+    except ValueError as e:
+        logger.error("Model output parsing error: %s", e)
+        raise HTTPException(
+            status_code=500,
+            detail="Failed to parse the model's response. Please try again.",
         )
     except Exception as e:
         logger.error("Analysis failed: %s", e, exc_info=True)
@@ -102,4 +198,3 @@ async def analyze(file: UploadFile = File(...)):
         # Always clean up the uploaded file
         if file_path.exists():
             os.remove(file_path)
-

@@ -12,7 +12,7 @@ export function LoadingScreen() {
       <div className="text-center space-y-2">
         <h3 className="text-xl font-semibold text-slate-800">Analyzing your report...</h3>
         <p className="text-slate-500 max-w-sm">
-          Our AI is reading through the technical medical terminology to build a simplified explanation.
+          Running OCR extraction and processing through our fine-tuned Medical Llama 3.2 model to generate a patient-friendly explanation.
         </p>
       </div>
     </div>

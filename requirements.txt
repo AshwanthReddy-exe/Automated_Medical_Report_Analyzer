@@ -1,5 +1,11 @@
 fastapi
 uvicorn
 google-genai
+huggingface-hub
+pytesseract
+PyMuPDF
+opencv-python-headless
+Pillow
+httpx
 python-dotenv
 python-multipart

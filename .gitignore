@@ -2,7 +2,7 @@
 .env
 venv/
 __pycache__/
-
+*.json
 # Uploads (temp files)
 app/uploads/*
 !app/uploads/.gitkeep
@@ -13,3 +13,4 @@ app/uploads/*
 
 # OS
 .DS_Store
+app/config.py

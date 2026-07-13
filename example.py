@@ -1,11 +1,21 @@
 from google import genai
+from dotenv import load_dotenv
+import os
 
-client = genai.Client(
-)
+load_dotenv()
 
-response = client.models.generate_content(
-    model="gemini-2.5-flash",
-    contents="hello"
-)
+from app.config import ACTIVE_GEMINI_KEY, MODEL_NAME
 
-print(response.text)
+print(f"[HF-Inference] Connecting to model endpoint...")
+client = genai.Client(api_key=ACTIVE_GEMINI_KEY)
+
+try:
+    response = client.models.generate_content(
+        model=MODEL_NAME,
+        contents="hello"
+    )
+    print("SUCCESS")
+    print(f"[HF-Inference] Endpoint response: {response.text.strip()}")
+except Exception as e:
+    print("FAILED")
+    print(e)

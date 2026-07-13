@@ -1,3 +1,5 @@
+# Response schema for fine-tuned Medical Llama 3.2 3B LoRA model
+
 from enum import Enum
 from pydantic import BaseModel
 
@@ -39,9 +41,9 @@ class AbnormalFinding(BaseModel):
     possible_causes: list[str]  # educational possibilities, NOT diagnoses
 
 
-# This is the schema Gemini must produce.
-# `status` and `disclaimer` are added by the endpoint, not by Gemini.
-class GeminiAnalysisResult(BaseModel):
+# This is the schema the fine-tuned model must produce.
+# `status` and `disclaimer` are added by the endpoint, not by the model.
+class ModelAnalysisResult(BaseModel):
     report_metadata: ReportMetadata
     overall_status: OverallStatus
     summary: str
